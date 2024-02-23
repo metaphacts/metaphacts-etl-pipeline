@@ -53,7 +53,7 @@ Which of those criteria are used depends on the overall size and use case.
 
 ### Partitioning Source Data
 
-When converting big datasets to RDF, handling the whole dataset in a single operation doesn't work. Breaking data into manageable pieces helps to perform RDF conversion and ingestion in a scalable manner.
+One of the approaches in scaling up the process of transforming big datasets to RDF is to apply data source partitioning. Breaking data into manageable pieces helps to perform RDF conversion and ingestion in a scalable manner.
 
 This can be done e.g. by breaking down big datasets into individual files. When integrating data from a database, the data should be exported into a set of files with an appropriate amount of data per conversion unit with a maximum size. This moves paging of data and partitioning outside of the conversion process, as that highly depends on the structure and amount of data as well as additional considerations like (de-)normalization, number and size of files to split into, handling the full dataset or just an increment, etc.
 
@@ -77,11 +77,11 @@ The selected partitioning strategy highly depends on the use case and applicatio
 
 ## Knowledge Graph Creation Approach
 
-Creating a knowledge graph can be approached using different approaches optimized for either performance or loose coupling.
+Creating a knowledge graph can be proceeded using different approaches optimized for either performance or loose coupling.
 
 ### Materialization
 
-The common approach of knowledge graph creation is to materialize RDF in a graph database. This involves retrieving source data from the original data source, convert it to RDF if required and persist it, e.g. in a graph database.
+The common approach of knowledge graph creation is to materialize RDF in a graph database. This involves retrieving source data from the original data source, convert it to RDF if required and store it, e.g. in a graph database.
 
 A fully materialized knowledge graph provides the best performance for querying, as data is stored in a native graph format and within a graph database, which is optimized for graph querying and processing.
 
@@ -93,7 +93,7 @@ With virtualization, data resides at its original data store and in its original
 
 This leads to loose coupling as data is only transferred and converted to RDF when requested and does not need to be maintained in two data stores at the same time. This approach is well suited for data which is required only rarely and follows a tabular structure, e.g. time series data or other types of mass data.
 
-As a drawback, query performance is rather low, as data has to be queried from another, external source and transformed on the fly to RDF.
+As a drawback, query performance is rather low, as data has to be queried from another, external source and transformed to RDF in real time.
 
 ### Federation
 
@@ -125,19 +125,17 @@ A knowledge graph is only one system within an enterprise environment consisting
 
 ### Iterative Approach
 
-When creating a knowledge graph from scratch, it is often useful to apply an iterative approach:
-
+When there is a demand for a materialized knowledge graph, creating it entirely on a regular basis can be an option. In such cases, applying an iterative approach is often beneficial.
 <img src="etl-pipeline-iterative-approach.png">
 
-* identify source datasets and make them accessible
-* define a data model using ontologies and vocabularies
-* define RDF mappings to convert from structured source data to RDF
-* pre-process source data (per file), e.g. to clean up data
-* perform RDF conversion using the provided mappings
-* post-process intermediate results (per file), e.g. to create additional relations or aggregate data
-* load RDF data into the knowledge graph to persist the data in a graph database
-* post-process intermediate results (whole graph), e.g. to create additional relations or aggregate data
-* perform data validation to ensure the graph conforms to the defined data model
+As shown in the figure above the steps required in a typical materialization approach using structured data are as follow: 
+
+* Identify source datasets and make them accessible
+* Define a data model using ontologies and vocabularies
+* Define RDF mappings to specify the association between the data sources and the defined model
+* Define data processing including tasks such as data cleansing, entity alignment, and data manipulation. Note that the data processing can be carried out as part of the main mapping process, pre-processing, post-processing, or as a combination of these approaches.
+* Perform RDF conversion using the provided mappings
+* Perform data validation to ensure the graph conforms to the defined data model
 
 When violations are observed during data validation, the results can be used as a starting point to improve the pipeline by fixing e.g. source data by performing data cleansing, adjust the ontology or RDF mappings and perform another iteration of the data integration process or ETL pipeline.
 
@@ -152,14 +150,14 @@ Dataset metadata may provide information on several important aspects of a datas
 * provenance information to describe where data originated from
 * lineage information to record previously applied processing steps and how data passed from one step in a data mesh to another
 * licensing information to specify whether and how data can be used, changed or published
-* the timestamp of creation and last update to help understand how recent the contained data is
+* the timestamp of both creation and last update to help in determining the recency of the data contained within
 * links to distributions of the dataset, to allow automated access and selecting the right format.
 
 With dataset descriptions, humans and machines (AI/ML algorithms) can consume data in context as the data is directly linked to the models and dataset descriptions, which themselves are based on open standards, are shareable, and can even be queried all at once through a single, semantic query language.
 
 ### Defining a Data Model
 
-A Knowledge Graph typically follows a well-defined schema (or multiple) specified using ontologies and vocabularies.
+A Knowledge Graph relies on a unified model or schema which can be defined using one or several ontologies and vocabularies.
 
 #### Ontologies
 
@@ -180,7 +178,7 @@ A data model defined using ontologies and vocabularies can be used for multiple 
 
 ### Develop RDF Mappings
 
-The mapping process enables simple conversion from a huge amount of source data to RDF in an automated fashion. Converting structure data to RDF can be done by mapping certain elements and attributes from the source files to RDF data using a set of mapping rules.
+The mapping process defines the association of the data sources to the data model that is described in terms of ontologies and vocabularies. Mapping enables the convertion of structured data to RDF based on the defined data model by mapping certain elements and attributes in the source files to the elements in the ontologies.
 
 As an example, all values of a column in a CSV file or a table in a relational database are mapped to RDF statements with the row's unique key being mapped to a subject IRI, the column to a predicate and the row value to the object position of a triple.
 
@@ -190,11 +188,11 @@ Mapping rules can be provided either in a declarative way or programmatically.
 
 Declarative mappings follow the so-called no-code approach, i.e. they can be defined using a simple text editor or visual tools, but without requiring special programming skills.
 
-The mappings are defined using the standardized [Relational Mapping Language (RML)](https://rml.io/specs/rml/). RML itself is also based on RDF, so both data model (ontology), mappings (RML maps), and instance data all use the same format.
+To define mappings declaratively, [R2RML: RDB to RDF Mapping Language](https://www.w3.org/TR/r2rml/), a W3C standard, or its extension [RDF Mapping Language (RML)](https://rml.io/specs/rml/) can be applied. Mappings created using [R2]RML are also based on RDF, i.e., mappings are using the same format as the data model (ontology) and instance data.
 
-RML supports both tabular/relational and hierarchical data structures in formats like CSV, JSON, or XML. Support for other formats can typically be provided as well.
+While R2RML supports mappings from relational databases, RML supports both tabular/relational and hierarchical data structures in formats like CSV, JSON, or XML. In principle, other formats can be supported as well.
 
-RML defines just the mapping language. A wide range of implementations in the form of mapping engines (most of them open-source) is available. They can be used either as stand-alone tools or embedded into custom applications as a library.
+[R2]RML defines only the mapping language. A wide range of implementations in the form of mapping engines (most of them open-source) is available to interpret the mapping rules defined in [R2]RML and generate RDF from source data accordingly. They can be used either as stand-alone tools or embedded into custom applications as a library.
 
 #### Programmatic Mappings
 
@@ -202,7 +200,7 @@ Implementing the mapping process using a custom program is the most flexible way
 
 #### Choosing between Declarative or Programmatic Approach
 
-Using declarative mappings based on RML is the quickest and easiest way to implement mappings from structured data to RDF, as it follows a pre-defined approach which covers many use cases and formats but does not require special programming skills.
+Using declarative mappings based on [R2]RML is the quickest and easiest way to implement mappings from structured data to RDF, as it follows a pre-defined approach which covers many use cases and formats but does not require special programming skills. Declarative mappings also ensure transparency and traceability by providing human readable declaration of the transformation between the source data to RDF. 
 
 Only when declarative mappings do not suffice for the mapping at hand, should mappings be implemented as a custom program. While programmatic mappings allow for greater flexibility, this approach also requires more effort and programmatic skills, which are not necessarily available by people implementing a data pipeline.
 
