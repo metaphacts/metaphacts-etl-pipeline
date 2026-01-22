@@ -1,0 +1,28 @@
+services:
+  graphdb:
+    image: ontotext/graphdb:10.8.11
+    mem_limit: 24G
+    mem_reservation: 20G
+    environment:
+      GDB_JAVA_OPTS: >-
+        -Xms12g
+        -Xmx20g
+        -XX:-HeapDumpOnOutOfMemoryError
+        -Dgraphdb.home=/opt/graphdb/home
+        -Dgraphdb.engine.onheap.allocation=false
+        -Dgraphdb.license.file=/etc/graphdb-license
+        -Dgraphdb.workbench.importDirectory=/opt/graphdb/graphdb-import
+        -Dgraphdb.health.minimal.free.storage.warn=3
+        -Dgraphdb.health.minimal.free.storage.error=2
+        -Dgraphdb.health.minimal.free.storage.fatal=1
+    volumes:
+      - /data/db-files/graphdb-home/:/opt/graphdb/home
+      - /data/rdf-files/import:/opt/graphdb/graphdb-import
+      - ${GRAPHDB_LICENSE:-/home/ec2-user/user-files/graphdb.license}:/etc/graphdb-license
+    networks:
+      - my_network
+    ports:
+      - 7200:7200
+
+networks:
+  my_network:

@@ -14,28 +14,6 @@ services:
     environment:
       - SECRET_CREDENTIALS_LOCATION=/storage/secrets/secrets.props
       - VIRTUAL_PATH=/
-  graphdb:
-    mem_limit: 8G
-    mem_reservation: 8G
-    environment:
-      VIRTUAL_HOST: ${COMPOSE_PROJECT_NAME}.${HOST_NAME}
-      VIRTUAL_PATH: /graphdb/
-      GDB_JAVA_OPTS: >-
-        -Xms6g
-        -Xmx8g
-        -XX:-HeapDumpOnOutOfMemoryError
-        -Dgraphdb.home=/opt/graphdb/home
-        -Dgraphdb.engine.onheap.allocation=false
-        -Dgraphdb.license.file=/etc/graphdb-license
-        -Dgraphdb.workbench.importDirectory=/opt/graphdb/graphdb-import
-    volumes:
-      - /data/db-files/graphdb-home/:/opt/graphdb/home
-      - /data/rdf-files/additional-data:/opt/graphdb/graphdb-import
-      - ./database-config/graphdb-config/license/graphdb.license:/etc/graphdb-license
-    networks:
-      - default
-  graphdb-config:
-    entrypoint: /usr/bin/true
   elasticsearch:
     container_name: "${COMPOSE_PROJECT_NAME}-elasticsearch"
     image: "elasticsearch:7.17.10"

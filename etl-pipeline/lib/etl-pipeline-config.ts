@@ -37,21 +37,46 @@ export type EtlPipelineConfigProps = {
    * Note: The address will receive a subscription confirmation email.
    * */
   NOTIFICATION_EMAIL?: string;
+  
+  /** name of bucket from which to read source files (optional). If not provided a bucket will be created.
+   * Note: even if the bucket is created by the pipeline, it will never be deleted nor cleaned up automatically!
+   */
+  OUTPUT_BUCKET?: string;
+  
+  /** name of bucket from which to read source files (optional). If not provided a bucket will be created.
+   * Note: even if the bucket is created by the pipeline, it will never be deleted nor cleaned up automatically!
+   */
+  SOURCE_BUCKET?: string,
   /** source prefix (e.g. folder) within source bucket. When unset, all files will be considered */
   SOURCE_PREFIX?: string,
   /** 
    * source regex pattern for files within source bucket. When unset, all files will be considered.
-   * Note: the pattern needs to match the full key name, i.e. inclusing any prefix defined using SOURCE_PREFIX.
+   * Note: the pattern needs to match the full key name, i.e. including any prefix defined using SOURCE_PREFIX.
    */
   SOURCE_PATTERN?: string,
-  /** mappings prefix (e.g. folder) within mappings bucket. When unset, all files will be considered */
+  
+  /** name of bucket from which to read mapping files (optional). If not provided a bucket will be created. */
+  MAPPINGS_BUCKET?: string;
+  /** 
+   * mappings prefix (e.g. folder) within mappings bucket.
+   * When unset, the mappings will be expected in the root folder of the bucket.
+   */
   MAPPINGS_PREFIX?: string,
 
-  /** RDF conversion: amount of memory (MB), default 512 MB. Note: this influences costs. */
+  /** 
+   * RDF conversion: amount of memory (MB), default 512 MB.
+   * Note: this parameter influences costs.
+   */
   RDFCONVERT_MEMORY?: string,
-  /** RDF conversion: amount of ephemeral disk storage (MB), default 512 MB. Note: this influences costs. */
+  /** 
+   * RDF conversion: amount of ephemeral disk storage (MB), default 512 MB.
+   * Note: this parameter influences costs.
+   */
   RDFCONVERT_STORAGE?: string,
-  /** RDF conversion: timeout for conversion (minutes), default 5 minutes. */
+  /** 
+   * RDF conversion: timeout for conversion (minutes), default 5 minutes. 
+   * Note: this parameter may influences costs via potentially longer run times.
+   */
   RDFCONVERT_TIMEOUT?: string,
 
   /** schedule execution when configured
@@ -68,8 +93,11 @@ export const getConfig = (): EtlPipelineConfigProps => ({
   SSH_PUB_KEY: process.env.SSH_PUB_KEY,
   INSTANCE_TYPE: process.env.INSTANCE_TYPE,
   NOTIFICATION_EMAIL: process.env.NOTIFICATION_EMAIL,
+  OUTPUT_BUCKET: process.env.OUTPUT_BUCKET,
+  SOURCE_BUCKET: process.env.SOURCE_BUCKET,
   SOURCE_PREFIX: process.env.SOURCE_PREFIX,
   SOURCE_PATTERN: process.env.SOURCE_PATTERN,
+  MAPPINGS_BUCKET: process.env.MAPPINGS_BUCKET,
   MAPPINGS_PREFIX: process.env.MAPPINGS_PREFIX,
   RDFCONVERT_MEMORY: process.env.RDFCONVERT_MEMORY,
   RDFCONVERT_STORAGE: process.env.RDFCONVERT_STORAGE,

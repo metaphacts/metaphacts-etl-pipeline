@@ -1,8 +1,8 @@
 #!/bin/sh
 
-SCRIPT_DIR="$(dirname $0)"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
-DATASET_URL="https://dimensions.figshare.com/ndownloader/files/30718538"
+DATASET_URL="https://ndownloader.figshare.com/files/30718538"
 DATASET_DIR="source-files/covid"
 EXTRACT_DIR="$DATASET_DIR/tmp"
 DATASET_FILE="$EXTRACT_DIR/dimensions-covid19-export.zip"
@@ -17,11 +17,20 @@ cd "$SCRIPT_DIR/../.."
 mkdir -p "$DATASET_DIR"
 mkdir -p "$EXTRACT_DIR"
 
-if [ ! -f "$DATASET_FILE" ]; then
+if [ ! -f "$DATASET_FILE" ] || [ ! -s "$DATASET_FILE" ]; then
     echo "downloading example dataset from '$DATASET_URL' to '$DATASET_FILE'"
     curl --location --output "$DATASET_FILE" "$DATASET_URL"
+    
+    # Check if download was successful
+    if [ ! -s "$DATASET_FILE" ]; then
+        echo "ERROR: Download failed or file is empty."
+        echo "The dataset URL may be outdated or unavailable."
+        echo "Please check https://dimensions.figshare.com/ for the latest dataset."
+        exit 1
+    fi
+    echo "Download complete: $(ls -lh "$DATASET_FILE" | awk '{print $5}')"
 else 
-    echo "example dataset from '$DATASET_URL' is already available at '$DATASET_FILE'"
+    echo "example dataset from '$DATASET_URL' is already available at '$DATASET_FILE' ($(ls -lh "$DATASET_FILE" | awk '{print $5}'))"
 fi
 
 echo "extracting archive file"
@@ -35,7 +44,7 @@ ls -l "$EXTRACT_DIR"
 echo; echo
 
 echo "removing existing CSV files"
-rm $DATASET_DIR/*.csv
+rm -f $DATASET_DIR/*.csv
 
 echo; echo
 
@@ -50,7 +59,11 @@ done
 echo; echo
 
 echo "copying additional source files"
-cp $RDF_FOLDER/* "$DATASET_DIR"
+if [ -d "$RDF_FOLDER" ] && [ "$(ls -A $RDF_FOLDER 2>/dev/null)" ]; then
+    cp $RDF_FOLDER/* "$DATASET_DIR" 2>/dev/null || echo "No additional files to copy"
+else
+    echo "No additional source files directory found at $RDF_FOLDER"
+fi
 
 echo; echo
 

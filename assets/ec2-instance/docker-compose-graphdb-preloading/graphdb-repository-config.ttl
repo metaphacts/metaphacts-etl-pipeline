@@ -27,6 +27,9 @@
           <http://www.ontotext.com/config/graphdb#storage-folder> "storage";
           <http://www.ontotext.com/config/graphdb#throw-QueryEvaluationException-on-timeout>
             "true";
+          <http://www.ontotext.com/config/graphdb#graphdb.health.minimal.free.storage.warn> "3";
+          <http://www.ontotext.com/config/graphdb#graphdb.health.minimal.free.storage.error> "2";
+          <http://www.ontotext.com/config/graphdb#graphdb.health.minimal.free.storage.fatal> "1";
           sail:sailType "graphdb:Sail"
         ]
     ];
