@@ -1,10 +1,10 @@
 import * as cdk from 'aws-cdk-lib';
-import { Construct } from 'constructs';
-import { RemovalPolicy, Duration, Stack, CfnParameter } from 'aws-cdk-lib';
-import { Bucket, ObjectOwnership } from 'aws-cdk-lib/aws-s3';
-import { Source, BucketDeployment } from 'aws-cdk-lib/aws-s3-deployment';
 import * as sns from 'aws-cdk-lib/aws-sns';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
+import { Construct } from 'constructs';
+import { RemovalPolicy, Duration, Stack, CfnParameter, CfnOutput } from 'aws-cdk-lib';
+import { Bucket, IBucket, ObjectOwnership } from 'aws-cdk-lib/aws-s3';
+import { Source, BucketDeployment } from 'aws-cdk-lib/aws-s3-deployment';
 import { ETLInstance } from './ingestion-instance';
 import { ConvertToRDFLambda } from './convert-to-rdf-lambda';
 import { IngestionWorkflow } from './ingestion-workflow';
@@ -29,7 +29,7 @@ export class EtlPipelineStack extends cdk.Stack {
     // optionally subscribe the provided email address to the topics
     const emailAddress = props?.config.NOTIFICATION_EMAIL || undefined;
     if (emailAddress) {
-      console.log("Creating SNS subscription to topic for address " + emailAddress);
+      console.log("Will create SNS subscription to topic for address " + emailAddress);
       pipelineEventsTopic.addSubscription(new EmailSubscription(emailAddress, {
         json: false
       }));
@@ -50,8 +50,9 @@ export class EtlPipelineStack extends cdk.Stack {
       sources: [Source.asset('../assets')],
       destinationBucket: assetBucket,
       retainOnDelete: false,
+      prune: false,
       include: ['ec2-instance/**'],
-      exclude: ['**/node_modules/**', '**/dist/**', '.DS_Store', '.gitignore', '.gitkeep'],
+      exclude: ['**/node_modules/**', '**/dist/**', '**/.DS_Store', '**/.gitignore', '**/.gitkeep'],
       memoryLimit: 512,
     });
     // deploy some files from ../user-files into the bucket
@@ -60,8 +61,9 @@ export class EtlPipelineStack extends cdk.Stack {
       destinationBucket: assetBucket,
       destinationKeyPrefix: 'user-files/',
       retainOnDelete: false,
+      prune: false,
       include: ['graphdb.license'],
-      exclude: ['README*', '.gitignore', '.gitkeep'],
+      exclude: ['README*', '**/.gitignore', '**/.gitkeep'],
       memoryLimit: 512,
     });
 
@@ -72,39 +74,63 @@ export class EtlPipelineStack extends cdk.Stack {
       autoDeleteObjects: true,
     });
 
-    const mappingsBucket = new Bucket(this, 'mappingsBucket', {
-      publicReadAccess: false,
-      removalPolicy: RemovalPolicy.DESTROY,
-      objectOwnership: ObjectOwnership.BUCKET_OWNER_PREFERRED,
-      autoDeleteObjects: true,
-    });
+    // check whether to use an existing mappings bucket
+    var _mappingsBucket : IBucket;
+    if (props?.config.MAPPINGS_BUCKET) {
+      const mappingsBucketName = props?.config.MAPPINGS_BUCKET;
+      console.log(`Will use existing mappings bucket ${mappingsBucketName}`);
+      const existingBucketArn = `arn:aws:s3:::${mappingsBucketName}`;
+      _mappingsBucket = Bucket.fromBucketArn(this, 'mappingsBucket', existingBucketArn);
+    }
+    else {
+      console.log('Will create new mappings bucket');
+      _mappingsBucket = new Bucket(this, 'mappingsBucket', {
+        publicReadAccess: false,
+        removalPolicy: RemovalPolicy.DESTROY,
+        objectOwnership: ObjectOwnership.BUCKET_OWNER_PREFERRED,
+        autoDeleteObjects: true,
+      });
+    }
+    const mappingsBucket = _mappingsBucket;
     
-    // deploy files from ../mappings into the bucket
-    new BucketDeployment(this, 'mappingsBucketDeployment', {
-      sources: [Source.asset('../mappings')],
-      destinationBucket: mappingsBucket,
-      retainOnDelete: false,
-      include: ['**'],
-      exclude: ['.gitignore', '.gitkeep'],
-      memoryLimit: 512,
-    });
-
-    const sourceBucket = new Bucket(this, 'sourceBucket', {
-      publicReadAccess: false,
-      removalPolicy: RemovalPolicy.DESTROY,
-      objectOwnership: ObjectOwnership.BUCKET_OWNER_PREFERRED,
-      autoDeleteObjects: true,
-    });
+    // check whether to use an existing source bucket
+    var _sourceBucket : IBucket;
+    if (props?.config.SOURCE_BUCKET) {
+      const sourceBucketName = props?.config.SOURCE_BUCKET;
+      console.log(`Will use existing source bucket ${sourceBucketName}`);
+      const existingBucketArn = `arn:aws:s3:::${sourceBucketName}`;
+      _sourceBucket = Bucket.fromBucketArn(this, 'sourceBucket', existingBucketArn);
+    }
+    else {
+      console.log('Will create new source bucket');
+      _sourceBucket = new Bucket(this, 'sourceBucket', {
+        publicReadAccess: false,
+        removalPolicy: RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE,
+        objectOwnership: ObjectOwnership.BUCKET_OWNER_PREFERRED,
+      });
+    }
+    const sourceBucket = _sourceBucket;
 
     // note: there is no auto-deploy of files from ../source-files 
     // into the bucket, as they are to big for this method
 
-    const outputBucket = new Bucket(this, 'outputBucket', {
-      publicReadAccess: false,
-      removalPolicy: RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE,
-      objectOwnership: ObjectOwnership.BUCKET_OWNER_PREFERRED,
-      autoDeleteObjects: false,
-    });
+    // check whether to use an existing output bucket
+    var _outputBucket : IBucket;
+    if (props?.config.OUTPUT_BUCKET) {
+      const outputBucketName = props?.config.OUTPUT_BUCKET;
+      console.log(`Will use existing output bucket ${outputBucketName}`);
+      const existingBucketArn = `arn:aws:s3:::${outputBucketName}`;
+      _outputBucket = Bucket.fromBucketArn(this, 'outputBucket', existingBucketArn);
+    }
+    else {
+      console.log('Will create new output bucket');
+      _outputBucket = new Bucket(this, 'outputBucket', {
+        publicReadAccess: false,
+        removalPolicy: RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE,
+        objectOwnership: ObjectOwnership.BUCKET_OWNER_PREFERRED,
+      });
+    }
+    const outputBucket = _outputBucket;
 
     const lambdaMemoryMB = props?.config.RDFCONVERT_MEMORY ? Number(props?.config.RDFCONVERT_MEMORY) : undefined;
     const lambdaStorageMB = props?.config.RDFCONVERT_STORAGE ? cdk.Size.mebibytes(Number(props.config.RDFCONVERT_STORAGE)) : undefined;
@@ -150,7 +176,8 @@ export class EtlPipelineStack extends cdk.Stack {
 
     const etlInstance = new ETLInstance(this, 'ingestion', {
       ...etlInstanceProps,
-      assetBucket: assetBucket
+      assetBucket: assetBucket,
+      outputBucket: outputBucket
     });
 
     // Ingestion workflow
@@ -161,8 +188,28 @@ export class EtlPipelineStack extends cdk.Stack {
       runtimeBucket: runtimeBucket,
       outputBucket: outputBucket,
       processingLambda: rdfConversionLambda.conversionLambda,
-      //mappingsPath?: string,
+      ingestionInstance: etlInstance,
       executionSchedule: executionSchedule,
+      mappingsPath: props?.config.MAPPINGS_PREFIX,
+      sourcePrefix: props?.config.SOURCE_PREFIX,
+      sourcePattern: props?.config.SOURCE_PATTERN,
+    });
+
+    // bucket names
+    new CfnOutput(this, 'assetBucketName', {
+      value: `${assetBucket.bucketName}`,
+    });
+    new CfnOutput(this, 'runtimeBucketName', {
+      value: `${runtimeBucket.bucketName}`,
+    });
+    new CfnOutput(this, 'mappingsBucketName', {
+      value: `${mappingsBucket.bucketName}`,
+    });
+    new CfnOutput(this, 'sourceBucketName', {
+      value: `${sourceBucket.bucketName}`,
+    });
+    new CfnOutput(this, 'outputBucketName', {
+      value: `${outputBucket.bucketName}`,
     });
   }
 }

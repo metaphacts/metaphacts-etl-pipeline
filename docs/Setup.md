@@ -38,7 +38,7 @@ Please make sure that the user account used to set up the ETL pipeline has acces
 Run the following comment in a terminal within the folder containing the ETL pipeline package:
 
 ```bash
-aws s3 list
+aws s3 ls
 ```
 
 This should provide a list of S3 buckets in the account and region.
@@ -195,7 +195,7 @@ Example:
 
 ```bash
 AWS_REGION=us-east-1
-``````
+```
 
 
 ### SSH Public Key
@@ -217,22 +217,137 @@ SSH_PUB_KEY=ssh-ed25519 AAAA...XXX myuser@example.com
 The ETL pipeline creates an EC2 instance on which the RDF ingestion is performed. The instance needs to have enough resources to process all RDF files and create a GraphDB data journal using the [GraphDB Preload tool](https://graphdb.ontotext.com/documentation/10.4/loading-data-using-importrdf.html).
 See the [GraphDB Sizing](https://graphdb.ontotext.com/documentation/10.4/requirements.html#hardware-sizing) guide for requirements when selecting an [EC2 instance type](https://aws.amazon.com/ec2/instance-types/).
 
-The key is `instanceType`, the value is the canonical name of the instance type, e.g. `t3.xlarge`.
+The key is `instanceType`, the value is the canonical name of the instance type, e.g. `t3.2xlarge`.
 
-This parameter is optional, the default value when unset is `t3.xlarge`.
+The default value when unset is `t3.xlarge`.
 
 Example:
 
 ```bash
-INSTANCE_TYPE=t3.xlarge
+INSTANCE_TYPE=t3.2xlarge
 ```
+
+The default memory paramters in the docker compose yml files are optimised for the [dimensions-covid](examples/dimensions-covid) example. For this example an EC2 insance from type `t3.2xlarge` (32GiB memory) is needed. 
+When using smaller/ or larger datasets and EC2 insances theses paramters need to be adjusted to fit for our use-case.
+The dimensions-covid dataset trasnformed into RDF contains 6,414,100 RDF statements.
 
 ### Email address for notifications
 
-When specified, email address will be registered for notifications from this pipeline. Notifications are sent as JSON documents to the provided email address. Further subscriptions may be added to the SNS topic manually.
+When specified, the email address will be registered for progress notifications from this pipeline. Notifications are sent as JSON documents to the provided email address. Further subscriptions may be added to the respective SNS topic manually.
 
-Note: upon registration the address will receive a subscription confirmation email. Only after confirming the subscription by clicking on the link contained in the confirmation message will further notifications be forwarded to that address!
+Note: upon registration the email address will receive a subscription confirmation email. Only after confirming the subscription by clicking on the link contained in the confirmation message will further notifications be forwarded to that address!
 
 ```bash
 NOTIFICATION_EMAIL=user@example.com
+```
+
+### Output Bucket
+
+Name of the bucket from which to read source files. The bucket name will be reported as output variable of the CDK deployment / CloudFormation stack.
+
+This parameter is optional. When no bucket name is provided, a bucket will be created. 
+
+Note: even if the bucket was created by the pipeline, it will never be deleted nor cleaned up automatically!
+
+```bash
+OUTPUT_BUCKET=my-existing-output-bucket
+```
+
+### Source Bucket
+
+Name of the bucket from which to read source files. The bucket name will be reported as output variable of the CDK deployment / CloudFormation stack.
+
+This parameter is optional. When no bucket name is provided, a bucket will be created.
+
+Note: even if the bucket was created by the pipeline, it will never be deleted nor cleaned up automatically!
+
+```bash
+SOURCE_BUCKET=my-existing-source-bucket
+```
+
+### Source Prefix
+
+Source prefix (e.g. folder) within source bucket.
+
+This parameter is optional. When unset, all files will be considered.
+
+```bash
+SOURCE_PREFIX=myfiles/
+```
+
+### Source Regex Pattern
+
+Source regex pattern for files within the source bucket. Only files matching this pattern will be considered.
+
+This parameter is optional. When unset, all files will be considered.
+
+Note: the pattern needs to match the full key name, i.e. including any prefix defined using `SOURCE_PREFIX`.
+
+```bash
+SOURCE_PATTERN=.*\.{json|csv|xml|jsonl}
+```
+
+### Mappings Bucket
+
+Name of the bucket from which to read mappings files. The bucket name will be reported as output variable of the CDK deployment / CloudFormation stack.
+
+This parameter is optional. When no bucket name is provided, a bucket will be created.
+
+```bash
+MAPPINGS_BUCKET=my-existing-mappings-bucket
+```
+
+### Mappings Prefix
+
+Mappings prefix (e.g. folder) within mappings bucket.
+
+This parameter is optional. When unset, the mappings will be expected in the root folder of the bucket.
+
+```bash
+MAPPINGS_PREFIX=mappings/
+```
+
+### RDF conversion: Memory Limit
+
+Maximum amount of memory (in MB) for the RDF conversion lambda.
+
+This parameter is optional. When unset, a default value of 512MB is used. The maximume value is 10GB. 
+
+Note: this parameter influences costs.
+
+```bash
+RDFCONVERT_MEMORY=512
+```
+
+### RDF conversion: Disk Storage Limit
+
+Maximum amount of ephemeral disk storage (in MB) for the RDF conversion lambda.
+
+This parameter is optional. When unset, a default value of 512 MB is used. The maximum value is 10GB. 
+
+Note: this parameter influences costs.
+
+```bash
+RDFCONVERT_STORAGE=512
+```
+
+### RDF conversion: Timeout
+
+Timeout for conversion (in minutes) for the RDF conversion lambda.
+
+This parameter is optional. When unset, a default value of 5 minutes is used. The maximum timeout value for a Lambda in AWS is 15 minutes.
+
+```bash
+RDFCONVERT_TIMEOUT=5
+```
+
+### Scheduled Execution
+
+Schedule periodic execution using a CRON expression.
+
+To run every day at 6PM UTC, use the expression '0 18 ? * MON-FRI'
+See [Schedule Expressions](https://docs.aws.amazon.com/lambda/latest/dg/tutorial-scheduled-events-schedule-expressions.html) for details on the syntax.
+
+```bash
+EXECUTION_SCHEDULE=0 18 ? * MON-FRI
 ```

@@ -7,7 +7,7 @@ The pipeline follows the principles described in [Concepts](docs/Concepts.md) an
 * [Amazon Web Services (AWS)](https://aws.amazon.com/) as cloud environment
 * a selection of AWS services such as S3, CloudFormation, StepFunctions, Lambda, EC2, etc. for various parts
 * [RDF Mapping Language (RML)](https://rml.io/specs/rml/) as declarative mapping language with [Carml](https://github.com/carml/carml) as mapping engine
-* [Ontotext GraphDB](https://graphdb.ontotext.com/) as RDF database
+* [Ontotext GraphDB](https://graphdb.ontotext.com/) as RDF database. Please note that a valide GraphDB license is needed in order to run the pipeline end-to-end. The GraphDB license is needed for the data ingestion part of the ETL pipeline (i.e. to load teh data into GraphDB).
 
 ## Features
 

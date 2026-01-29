@@ -21,12 +21,14 @@ import { RemovalPolicy, Duration, Stack, CfnOutput } from 'aws-cdk-lib';
 import { Bucket, ObjectOwnership } from 'aws-cdk-lib/aws-s3';
 import { Source, BucketDeployment } from 'aws-cdk-lib/aws-s3-deployment';
 import { IntegrationPattern, JsonPath, TaskInput } from 'aws-cdk-lib/aws-stepfunctions';
+import { ETLInstance } from './ingestion-instance';
+import { getConfig } from './etl-pipeline-config';
 
 export interface IngestionWorkflowProps {
   /** SNS topic to which to send notifications */
   notificationTopic: sns.Topic,
   /** bucket containing source files */
-  sourceBucket: s3.Bucket,
+  sourceBucket: s3.IBucket,
   /** source prefix (e.g. folder) within source bucket. When unset, all files will be considered */
   sourcePrefix?: string,
   /** 
@@ -36,16 +38,19 @@ export interface IngestionWorkflowProps {
   sourcePattern?: string,
 
   /** bucket containing RML mappings */
-  mappingsBucket: s3.Bucket,
+  mappingsBucket: s3.IBucket,
   /** path within the bucket containing RML mappings */
   mappingsPath?: string,
 
   /** bucket containing runtime data */
-  runtimeBucket: s3.Bucket,
+  runtimeBucket: s3.IBucket,
   /** bucket in which to place output files */
-  outputBucket: s3.Bucket,
+  outputBucket: s3.IBucket,
   /** lambda function to process each source file  */
   processingLambda: lambda.Function,
+
+  /** EC2 instance used for ingestion */
+  ingestionInstance: ETLInstance,
 
   /** schedule execution when configured
    * To run every day at 6PM UTC, use the expression '0 18 ? * MON-FRI'
@@ -71,6 +76,8 @@ export class IngestionWorkflow extends Construct {
             actions: [
               'logs:PutRetentionPolicy',
               'states:SendTask*',
+              'ssm:sendCommand',
+              'ssm:getCommandInvocation',
             ],
           }),
         ],
@@ -133,11 +140,11 @@ export class IngestionWorkflow extends Construct {
 
   const publishEndWorkflowMessage = new tasks.SnsPublish(this, 'EndWorkflow', {
     topic: props?.notificationTopic,
-    message: sfn.TaskInput.fromJsonPathAt('$.Payload'),
-    resultPath: '$.sns',
+    message: sfn.TaskInput.fromObject({
+      message: 'Completed ETL Workflow'
+    }),
     subject: 'ETL: Workflow is finished'
   });
-
 
   const publishStartRDFConversionMessage = new tasks.SnsPublish(this, 'StartRDFConversion', {
     topic: props?.notificationTopic,
@@ -161,6 +168,14 @@ export class IngestionWorkflow extends Construct {
       message: 'Starting Ingestion'
     }),
     subject: 'ETL: Starting Ingestion'
+  });
+
+  const publishIngestionFailedMessage = new tasks.SnsPublish(this, 'IngestionFailed', {
+    topic: props?.notificationTopic,
+    message: sfn.TaskInput.fromObject({
+      message: 'Ingestion failed'
+    }),
+    subject: 'ETL: Ingestion failed'
   });
 
   const publishEndIngestionMessage = new tasks.SnsPublish(this, 'EndIngestion', {
@@ -196,7 +211,9 @@ export class IngestionWorkflow extends Construct {
     outputPath: '$.Payload',
   });
 
-  const accountId = Stack.of(this).account;
+  const parentStack = Stack.of(this);
+  const accountId = parentStack.account;
+  const region = parentStack.region;
 
   const triggerS3BatchOperations = new tasks.CallAwsService(this, 'Trigger S3 BatchOperations', {
     service: 's3control',
@@ -267,6 +284,120 @@ export class IngestionWorkflow extends Construct {
     time: sfn.WaitTime.duration(cdk.Duration.seconds(30)),
   });
 
+  const ec2CommandTimeout = 172800  // 48h, which is the max value
+
+  const execEC2IngestionSetup = new tasks.CallAwsService(this, 'Ingestion: setup', {
+    service: 'ssm',
+    action: 'sendCommand',
+    resultPath: '$.SendCommand',
+    parameters: {
+      DocumentName: 'AWS-RunShellScript',
+      DocumentVersion: '1',
+      Targets: [
+        {
+          Key: 'InstanceIds',
+          Values: [
+            // instance id from props
+            props.ingestionInstance.etlInstance.instanceId, // i-1234567890
+          ]
+        }
+      ],
+      Parameters: {
+        /*
+        commands: [
+          // pass RDF_BUCKET
+          sfn.JsonPath.format('export RDF_BUCKET={}', props?.outputBucket.bucketName),
+          "sudo -u ec2-user ./setup.sh"
+        ],
+        */
+        commands:  sfn.JsonPath.array(
+          sfn.JsonPath.format('sudo -u ec2-user ./setup.sh {}', props?.outputBucket.bucketName),
+          ),
+        executionTimeout: [
+          ec2CommandTimeout.toString()
+        ],
+        workingDirectory: [
+          '/home/ec2-user/ec2-instance/config'
+        ]
+      },
+      OutputS3Region:  region, // "us-east-1"
+      MaxErrors: '0',
+      MaxConcurrency: '1',
+      TimeoutSeconds: ec2CommandTimeout
+
+    },
+    iamResources: [ 'arn:aws:states:::aws-sdk:ssm:sendCommand' ],
+  });
+
+  const checkEC2IngestionSetup = new tasks.CallAwsService(this, 'Ingestion: check setup', {
+    service: 'ssm',
+    action: 'getCommandInvocation',
+    resultPath: '$.GetCommandInvocation',
+    parameters: {
+      CommandId: JsonPath.stringAt('$.SendCommand.Command.CommandId'),
+      InstanceId: props.ingestionInstance.etlInstance.instanceId
+    },
+    iamResources: [ 'arn:aws:states:::aws-sdk:ssm:getCommandInvocation' ],
+  });
+
+  const waitForIngestionSetup = new sfn.Wait(this, 'Ingestion: Wait for Setup', {
+    time: sfn.WaitTime.duration(cdk.Duration.seconds(30)),
+  }).next(checkEC2IngestionSetup);
+
+
+  const execEC2IngestionRun = new tasks.CallAwsService(this, 'Ingestion: run', {
+    service: 'ssm',
+    action: 'sendCommand',
+    resultPath: '$.SendCommand',
+    parameters: {
+      DocumentName: 'AWS-RunShellScript',
+      DocumentVersion: '1',
+      Targets: [
+        {
+          Key: 'InstanceIds',
+          Values: [
+            // instance id from props
+            props.ingestionInstance.etlInstance.instanceId, // i-1234567890
+          ]
+        }
+      ],
+      Parameters: {
+        //'commands.$': "States.Array(States.Format('export RDF_BUCKET={}', $.OutputBucket),States.Format('sudo -u ec2-user ./run-ingestion.sh') )",
+        commands:  sfn.JsonPath.array(
+                      sfn.JsonPath.format('sudo -u ec2-user ./run-ingestion.sh {}', props?.outputBucket.bucketName),
+                      ),
+        executionTimeout: [
+          ec2CommandTimeout.toString()
+        ],
+        workingDirectory: [
+          '/home/ec2-user/ec2-instance/config'
+        ]
+      },
+      OutputS3Region:  region, // "us-east-1"
+      MaxErrors: '0',
+      MaxConcurrency: '1',
+      TimeoutSeconds: ec2CommandTimeout
+
+    },
+    iamResources: [ 'arn:aws:states:::aws-sdk:ssm:sendCommand' ],
+  });
+
+  const checkEC2IngestionRun = new tasks.CallAwsService(this, 'Ingestion: check run', {
+    service: 'ssm',
+    action: 'getCommandInvocation',
+    resultPath: '$.GetCommandInvocation',
+    parameters: {
+      CommandId: JsonPath.stringAt('$.SendCommand.Command.CommandId'),
+      InstanceId: props.ingestionInstance.etlInstance.instanceId
+    },
+    iamResources: [ 'arn:aws:states:::aws-sdk:ssm:getCommandInvocation' ],
+  });
+
+  const waitForIngestionRun = new sfn.Wait(this, 'Ingestion: Wait for run', {
+    time: sfn.WaitTime.duration(cdk.Duration.seconds(30)),
+  }).next(checkEC2IngestionRun);
+
+
   const jobFailed = new sfn.Fail(this, 'Job Failed', {
     cause: 'AWS Batch Job Failed',
     error: 'DescribeJob returned FAILED',
@@ -299,6 +430,27 @@ export class IngestionWorkflow extends Construct {
   finalStatus
     // TODO check %error and %succeeded
     .next(publishStartIngestionMessage)
+    .next(execEC2IngestionSetup)
+    .next(checkEC2IngestionSetup);
+
+  checkEC2IngestionSetup
+    .next(new sfn.Choice(this, 'Ingestion: setup complete?')
+      // Look at the "status" field
+      .when(sfn.Condition.stringEquals('$.GetCommandInvocation.Status', 'Success'), execEC2IngestionRun)
+      .when(sfn.Condition.stringEquals('$.GetCommandInvocation.Status', 'InProgress'), waitForIngestionSetup)
+      .otherwise(publishIngestionFailedMessage));
+
+  execEC2IngestionRun
+    .next(checkEC2IngestionRun);
+
+  checkEC2IngestionRun
+    .next(new sfn.Choice(this, 'Ingestion: run complete?')
+      // Look at the "status" field
+      .when(sfn.Condition.stringEquals('$.GetCommandInvocation.Status', 'Success'), publishEndIngestionMessage)
+      .when(sfn.Condition.stringEquals('$.GetCommandInvocation.Status', 'InProgress'), waitForIngestionRun)
+      .otherwise(publishIngestionFailedMessage));
+
+  publishIngestionFailedMessage
     // TODO trigger ingestion
     .next(publishEndIngestionMessage)
     .next(publishEndWorkflowMessage);
@@ -307,7 +459,6 @@ export class IngestionWorkflow extends Construct {
   const stateMachine = new sfn.StateMachine(this, 'ETLStateMachine', {
     definitionBody: sfn.DefinitionBody.fromChainable(definition),
     comment: 'ETL Pipeline',
-    timeout: cdk.Duration.minutes(5),
   });
 
   // Grant lambda execution roles
@@ -324,7 +475,7 @@ export class IngestionWorkflow extends Construct {
   // grant permissions fro s3control (S3 Batch Operations service)
   stateMachine.role.addToPrincipalPolicy(new PolicyStatement({
     // see https://aws.permissions.cloud/api/s3#S3Control_CreateJob for required permissions
-    actions: ['s3control:*', 's3:CreateJob', 's3:DescribeJob', 'iam:PassRole'],
+    actions: ['s3control:*', 's3:CreateJob', 's3:DescribeJob', 'iam:PassRole', 'ssm:sendCommand', 'ssm:getCommandInvocation'],
     effect: cdk.aws_iam.Effect.ALLOW,
     resources: ['*'],
     //principals: [new AccountRootPrincipal()],

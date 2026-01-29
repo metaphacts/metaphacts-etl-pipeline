@@ -22,13 +22,13 @@ export interface ConvertToRDFLambdaProps {
   /** timeout for conversion (minutes), default 5 minutes, max 15 minutes. */
   lambdaTimeoutMinutes?: cdk.Duration,
   /** bucket containing source files */
-  sourceBucket: s3.Bucket,
+  sourceBucket: s3.IBucket,
   /** bucket containing RML mappings */
-  mappingsBucket: s3.Bucket,
+  mappingsBucket: s3.IBucket,
   /** bucket in which to place output files */
-  outputBucket: s3.Bucket,
+  outputBucket: s3.IBucket,
   /** bucket in which to place report files and intermediate state */
-  runtimeBucket: s3.Bucket,
+  runtimeBucket: s3.IBucket,
   /** path within the bucket containing RML mappings */
   mappingsPath?: string,
 }

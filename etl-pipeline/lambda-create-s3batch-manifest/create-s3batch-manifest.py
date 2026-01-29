@@ -70,7 +70,7 @@ def lambda_handler(event, context):
     }
     logger.info(result)
 
-    task_token = event['taskToken']
+    task_token = event.get('taskToken')
     if task_token:
         logger.info(f"Notify Step Functions task to continue.")
         step_functions.send_task_success(
